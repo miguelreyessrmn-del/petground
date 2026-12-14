@@ -4810,14 +4810,56 @@ function mdh_renderAdelantos() {
 }
 
 // Cifras de una corrección: lo cobrado se toma tal como fue registrado (pagado +
-// adelanto, igual que calcFacKPIs); las deudas ya registradas (status
-// 'pendiente') se muestran aparte y no se tocan. Saldo < 0 = sobrepago.
+// adelanto, igual que calcFacKPIs) y NUNCA se toca. La deuda ya registrada de
+// la estancia (cobros 'pendiente', dinero aún no recibido) se ajusta para que
+// sea max(0, importe − cobrado): baja, sube si ya existe, o se anula si queda
+// en $0. Si no había deuda, no se crea ninguna. Saldo < 0 = sobrepago.
 function mdh_cifrasCorreccion(importeNuevo) {
   const r = n => Math.round(n * 100) / 100;
   const delEntrada = (cobros || []).filter(co => co.entradaId === detalleHospedajeId);
-  const cobrado = delEntrada.filter(co => co.status === 'pagado' || co.status === 'adelanto').reduce((s, co) => s + co.monto, 0);
-  const deuda = delEntrada.filter(co => co.status === 'pendiente').reduce((s, co) => s + co.monto, 0);
-  return { importeAnterior: r(_mdhTerminada.importe), importeNuevo: r(importeNuevo), cobrado: r(cobrado), deuda: r(deuda), saldo: r(importeNuevo - cobrado) };
+  const cobrado = r(delEntrada.filter(co => co.status === 'pagado' || co.status === 'adelanto').reduce((s, co) => s + co.monto, 0));
+  const pendientes = delEntrada.filter(co => co.status === 'pendiente').sort((a, b) => b.id - a.id); // más reciente primero
+  const deuda = r(pendientes.reduce((s, co) => s + co.monto, 0));
+  const nuevo = r(importeNuevo);
+  const ajustes = [];
+  if (pendientes.length) {
+    const objetivo = Math.max(0, r(nuevo - cobrado));
+    let delta = r(objetivo - deuda);
+    if (delta > 0) {
+      ajustes.push({ id: pendientes[0].id, de: pendientes[0].monto, a: r(pendientes[0].monto + delta), notas: pendientes[0].notas });
+    } else {
+      for (const co of pendientes) {
+        if (delta >= 0) break;
+        const a = Math.max(0, r(co.monto + delta));
+        delta = r(delta + (co.monto - a));
+        ajustes.push({ id: co.id, de: co.monto, a, notas: co.notas });
+      }
+    }
+  }
+  const deudaNueva = r(deuda + ajustes.reduce((s, x) => s + (x.a - x.de), 0));
+  return { importeAnterior: r(_mdhTerminada.importe), importeNuevo: nuevo, cobrado, deuda, deudaNueva, ajustes, saldo: r(nuevo - cobrado) };
+}
+
+// Aplica el ajuste de deuda: cambia el monto del cobro 'pendiente' o, si queda
+// en $0, lo anula lógicamente. Nunca DELETE, nunca toca pagos/adelantos/caja.
+async function mdh_aplicarAjusteDeuda(k, entradaId) {
+  const hoy = new Date().toISOString().split('T')[0];
+  const quien = usuarioActual?.nombre || 'Administrador';
+  const f = n => '$' + n.toLocaleString('es-MX');
+  for (const aj of k.ajustes) {
+    if (aj.a === aj.de) continue;
+    if (aj.a <= 0) {
+      await sb('PATCH', `cobros?id=eq.${aj.id}`, {
+        estado: 'anulado',
+        estado_motivo: `Deuda cancelada por corrección del hospedaje #${entradaId} (${f(aj.de)} → $0)`,
+        estado_por: quien,
+        estado_fecha: new Date().toISOString()
+      });
+    } else {
+      const nota = `Ajustada ${f(aj.de)} → ${f(aj.a)} por corrección del hospedaje (${hoy} · ${quien})`;
+      await sb('PATCH', `cobros?id=eq.${aj.id}`, { monto: aj.a, notas: aj.notas ? `${aj.notas} · ${nota}` : nota });
+    }
+  }
 }
 
 function mdh_textoSaldo(saldo) {
@@ -4832,7 +4874,7 @@ function mdh_resumenCorreccionHTML(importe) {
   return fila('Importe registrado', f(k.importeAnterior), 'color:var(--gray-600)')
     + (k.importeNuevo !== k.importeAnterior ? fila('Importe corregido', f(k.importeNuevo), 'color:var(--blue)') : '')
     + fila('✅ Cobrado (pagado + adelantos)', f(k.cobrado), 'color:var(--green)')
-    + (k.deuda > 0 ? fila('Deuda ya registrada (no se modifica)', f(k.deuda), 'color:var(--gray-600)') : '')
+    + (k.deuda > 0 ? fila(k.deudaNueva !== k.deuda ? 'Deuda registrada (se ajusta al guardar)' : 'Deuda registrada', k.deudaNueva !== k.deuda ? `${f(k.deuda)} → ${f(k.deudaNueva)}` : f(k.deuda), 'color:var(--gray-600)') : '')
     + `<div style="font-size:14px;font-weight:800;margin-top:6px;padding-top:6px;border-top:1px solid #93c5fd;color:${k.saldo === 0 ? '#16a34a' : '#dc2626'}">${mdh_textoSaldo(k.saldo)}</div>`;
 }
 
@@ -5289,14 +5331,16 @@ async function guardarCambiosHospedaje() {
     const decision = await mostrarAlertaImportante({
       tipo: 'advertencia',
       titulo: 'CONFIRMAR CORRECCIÓN DE HOSPEDAJE TERMINADO',
-      mensaje: 'Solo se corrigen los datos de la estancia. Los cobros registrados NO se modifican.',
+      mensaje: 'Se corrigen los datos de la estancia. Los pagos y adelantos ya recibidos NO se modifican.',
       detalle: [
         `Importe anterior: <b>${f(k.importeAnterior)}</b>`,
         `Nuevo importe: <b>${f(k.importeNuevo)}</b>`,
         `Cobrado: <b>${f(k.cobrado)}</b>`,
-        ...(k.deuda > 0 ? [`Deuda ya registrada: ${f(k.deuda)} (no se modifica)`] : []),
+        ...(k.deuda > 0 ? [k.deudaNueva !== k.deuda
+          ? `Deuda registrada: <b>${f(k.deuda)} → ${f(k.deudaNueva)}</b>${k.deudaNueva === 0 ? ' (se cancela)' : ''}`
+          : `Deuda registrada: ${f(k.deuda)} (sin cambio)`] : []),
         `<b>${mdh_textoSaldo(k.saldo)}</b>`,
-        'No se crea ningún cobro, no se registra caja y no se abre el cajón.'
+        'No se crea ningún cobro nuevo, no se registra caja y no se abre el cajón.'
       ],
       acciones: [
         { texto: 'Guardar corrección', tipo: 'primary', valor: 'guardar' },
@@ -5305,7 +5349,7 @@ async function guardarCambiosHospedaje() {
     });
     if (decision !== 'guardar') return;
     const hoy = new Date().toISOString().split('T')[0];
-    const marca = `[Corrección administrativa de hospedaje terminado · ${hoy} · ${usuarioActual?.nombre || 'Administrador'}: ${k.importeNuevo === k.importeAnterior ? `importe sin cambio (${f(k.importeAnterior)})` : `importe ${f(k.importeAnterior)} → ${f(k.importeNuevo)}`}]`;
+    const marca = `[Corrección administrativa de hospedaje terminado · ${hoy} · ${usuarioActual?.nombre || 'Administrador'}: ${k.importeNuevo === k.importeAnterior ? `importe sin cambio (${f(k.importeAnterior)})` : `importe ${f(k.importeAnterior)} → ${f(k.importeNuevo)}`}${k.deudaNueva !== k.deuda ? `; deuda ${f(k.deuda)} → ${f(k.deudaNueva)}` : ''}]`;
     notasFinal = notas ? `${notas}\n${marca}` : marca;
   }
 
@@ -5322,11 +5366,27 @@ async function guardarCambiosHospedaje() {
       conceptos_json: JSON.stringify(conceptosModalGuardar),
       ...descuentoGlobalUpdate
     });
+    // La estancia ya quedó corregida; ahora la deuda. Si esto falla, volver a
+    // guardar la corrección la completa (el ajuste se calcula sobre lo actual).
+    let deudaOk = true;
+    if (terminada && kCorreccion.ajustes.length) {
+      try { await mdh_aplicarAjusteDeuda(kCorreccion, detalleHospedajeId); }
+      catch(errDeuda) { deudaOk = false; console.error('Ajuste de deuda', errDeuda); }
+    }
     await cargarTodo();
     closeModal('modal-detalle-hospedaje');
     if (terminada) {
       _mdhTerminada = null;
-      notify('✅ Corrección guardada · ' + mdh_textoSaldo(kCorreccion.saldo), 'success');
+      if (!deudaOk) {
+        await mostrarAlertaImportante({
+          tipo: 'critica',
+          titulo: 'LA CORRECCIÓN SÍ SE GUARDÓ — LA DEUDA NO SE AJUSTÓ',
+          mensaje: 'Los datos del hospedaje sí quedaron corregidos, pero no se pudo ajustar la deuda registrada.',
+          detalle: ['Vuelve a abrir el hospedaje con 🔍 Ver y pulsa Guardar corrección para completar el ajuste.', 'No se cobró ni se movió dinero.']
+        });
+      } else {
+        notify('✅ Corrección guardada · ' + mdh_textoSaldo(kCorreccion.saldo) + (kCorreccion.deudaNueva !== kCorreccion.deuda ? ` · deuda ajustada a $${kCorreccion.deudaNueva.toLocaleString('es-MX')}` : ''), 'success');
+      }
       verPerfilCliente(terminada.clienteId);
     } else {
       notify('✅ Hospedaje actualizado', 'success');

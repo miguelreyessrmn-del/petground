@@ -1471,6 +1471,13 @@
             <div class="stat-label">Deudas pendientes</div>
           </div>
         </div>
+        <div class="stat-card" style="cursor:pointer" onclick="verDetallePendientesTerminados()">
+          <div class="stat-icon orange">📋</div>
+          <div class="stat-info">
+            <div class="stat-num" id="fac-pendiente-terminados">$0</div>
+            <div class="stat-label">Pendiente hospedajes terminados</div>
+          </div>
+        </div>
         <div class="stat-card">
           <div class="stat-icon blue">🔮</div>
           <div class="stat-info">
@@ -1583,7 +1590,7 @@
         <div id="fac-sobrepago-card" style="display:none;margin:10px 20px 0;background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:10px 14px;align-items:center;gap:10px;cursor:pointer" onclick="verDetalleSobrepagos()">
           <span style="font-size:16px">⚠️</span>
           <div style="flex:1;font-size:12px;color:#92400e">
-            <strong>Sobrepagos detectados:</strong> <span id="fac-sobrepago-monto">$0</span> · <span id="fac-sobrepago-count">0</span>
+            <strong>Sobrepagos / diferencias por revisar:</strong> <span id="fac-sobrepago-monto">$0</span> · <span id="fac-sobrepago-count">0</span>
           </div>
           <span style="font-size:11px;color:#92400e;text-decoration:underline">Ver detalle</span>
         </div>
@@ -2975,6 +2982,8 @@ let salidaActual = null;
 let entradaEditandoId = null;
 let _cargandoServicioAuto = false; // evita confirmación al restaurar servicios automáticamente
 let reservaciones = [];
+// Hospedajes terminados (solo id/cliente/importe) para detectar saldos y sobrepagos — solo lectura
+let entradasTerminadas = [];
 let loading = false;
 
 // ===================== FORMATO DE MONEDA =====================
@@ -3236,11 +3245,12 @@ async function cargarTodo() {
       let pageEC = 0;
       while (true) {
         const lote = await sb('GET', 'entradas', null,
-          `?status=eq.completado&select=cliente_id&limit=${pageSize}&offset=${pageEC * pageSize}`);
+          `?status=eq.completado&select=id,cliente_id,importe&limit=${pageSize}&offset=${pageEC * pageSize}`);
         entradasCompletadasParaConteo = entradasCompletadasParaConteo.concat(lote);
         if (lote.length < pageSize) break;
         pageEC++;
       }
+      entradasTerminadas = entradasCompletadasParaConteo.map(e => ({ id: e.id, clienteId: e.cliente_id, importe: parseFloat(e.importe) || 0 }));
     } catch(err) { /* si falla, se cuentan solo las entradas activas ya cargadas */ }
 
     const estanciasPorCliente = {};
@@ -9478,6 +9488,7 @@ function calcularProyeccionMes() {
 // Detalle de sobrepagos detectados en el último calcFacKPIs() — se usa desde
 // verDetalleSobrepagos() para mostrar a qué cliente/entrada corresponde cada uno.
 let _sobrepagosDetalle = [];
+let _pendientesTerminadosDetalle = [];
 
 function calcFacKPIs() {
   const periodo = cobrosDelPeriodo();
@@ -9498,7 +9509,30 @@ function calcFacKPIs() {
       pendienteActivos += diff;
     } else {
       sobrepagoTotal += -diff;
-      _sobrepagosDetalle.push({ entradaId: e.id, clienteId: e.clienteId, exceso: -diff });
+      _sobrepagosDetalle.push({ entradaId: e.id, clienteId: e.clienteId, exceso: -diff, terminado: false });
+    }
+  });
+
+  // Hospedajes terminados: misma regla (cobrado = pagado + adelanto). Lo que
+  // falta se reduce por la deuda YA registrada (cobros 'pendiente'), que ya
+  // suma en "Deudas pendientes" — así no se cuenta dos veces. Solo cálculo:
+  // no crea cobros, deudas ni movimientos de caja.
+  let pendienteTerminados = 0;
+  _pendientesTerminadosDetalle = [];
+  entradasTerminadas.forEach(e => {
+    const delE = cobros.filter(c => c.entradaId === e.id);
+    const cobradoE = delE.filter(c => c.status==='pagado' || c.status==='adelanto').reduce((a,c)=>a+c.monto,0);
+    const deudaE = delE.filter(c => c.status==='pendiente').reduce((a,c)=>a+c.monto,0);
+    const diff = Math.round((e.importe - cobradoE) * 100) / 100;
+    if (diff < 0) {
+      sobrepagoTotal += -diff;
+      _sobrepagosDetalle.push({ entradaId: e.id, clienteId: e.clienteId, exceso: -diff, terminado: true });
+    } else {
+      const sinRegistrar = Math.round((diff - deudaE) * 100) / 100;
+      if (sinRegistrar > 0) {
+        pendienteTerminados += sinRegistrar;
+        _pendientesTerminadosDetalle.push({ entradaId: e.id, clienteId: e.clienteId, importe: e.importe, cobrado: cobradoE, deuda: deudaE, pendiente: sinRegistrar });
+      }
     }
   });
 
@@ -9516,6 +9550,8 @@ function calcFacKPIs() {
   document.getElementById('fac-total-mes').textContent = '$'+total.toLocaleString('es-MX');
   document.getElementById('fac-pendiente-activos').textContent = '$'+pendienteActivos.toLocaleString('es-MX');
   document.getElementById('fac-pendiente-deudas').textContent = '$'+deudasPendientes.toLocaleString('es-MX');
+  const pendTermEl = document.getElementById('fac-pendiente-terminados');
+  if (pendTermEl) pendTermEl.textContent = '$'+pendienteTerminados.toLocaleString('es-MX');
   document.getElementById('fac-proyeccion').textContent = '$'+proy.proyRitmo.toLocaleString('es-MX');
 
   const crec = document.getElementById('fac-crecimiento');
@@ -9556,13 +9592,30 @@ function verDetalleSobrepagos() {
   if (!_sobrepagosDetalle.length) return;
   const detalle = _sobrepagosDetalle.map(s => {
     const c = clientes.find(cl=>cl.id===s.clienteId);
-    return `${c?.nombre || 'Cliente #'+s.clienteId} — entrada #${s.entradaId}: $${s.exceso.toLocaleString('es-MX')} PM$ de más`;
+    return `${c?.nombre || 'Cliente #'+s.clienteId} — entrada #${s.entradaId}${s.terminado ? ' (terminado)' : ' (activo)'}: $${s.exceso.toLocaleString('es-MX')} PM$ cobrado de más`;
   });
   mostrarAlertaImportante({
     tipo: 'advertencia',
-    titulo: 'SOBREPAGOS DETECTADOS',
-    mensaje: `${_sobrepagosDetalle.length} hospedaje${_sobrepagosDetalle.length!==1?'s':''} activo${_sobrepagosDetalle.length!==1?'s':''} ${_sobrepagosDetalle.length!==1?'recibieron':'recibió'} más dinero del que cuesta la estancia.`,
-    detalle: [...detalle, 'Esto no cambia ningún saldo — es solo información para que lo revises.']
+    titulo: 'SOBREPAGOS / DIFERENCIAS POR REVISAR',
+    mensaje: `${_sobrepagosDetalle.length} estancia${_sobrepagosDetalle.length!==1?'s':''} donde lo cobrado supera el importe registrado. No necesariamente son errores: puede ser un pago combinado o un cobro capturado en otra estancia.`,
+    detalle: [...detalle, 'Esto no cambia ningún saldo ni cobro — es solo información para que lo revises.']
+  });
+}
+
+// Pendiente en hospedajes terminados que NO está registrado como deuda.
+// Solo informa: no crea cobros ni deudas.
+function verDetallePendientesTerminados() {
+  if (!_pendientesTerminadosDetalle.length) { notify('Sin pendientes en hospedajes terminados', 'success'); return; }
+  const f = n => '$' + n.toLocaleString('es-MX');
+  const detalle = _pendientesTerminadosDetalle.map(p => {
+    const c = clientes.find(cl=>cl.id===p.clienteId);
+    return `${c?.nombre || 'Cliente #'+p.clienteId} — entrada #${p.entradaId}: importe ${f(p.importe)} · cobrado ${f(p.cobrado)}${p.deuda ? ' · deuda ya registrada ' + f(p.deuda) : ''} → <b>pendiente ${f(p.pendiente)}</b>`;
+  });
+  mostrarAlertaImportante({
+    tipo: 'advertencia',
+    titulo: 'PENDIENTE EN HOSPEDAJES TERMINADOS',
+    mensaje: 'Diferencia entre el importe y lo cobrado que todavía no está registrada como deuda.',
+    detalle: [...detalle, 'No incluye lo que ya aparece en "Deudas pendientes". Esto no crea ningún cobro ni deuda.']
   });
 }
 

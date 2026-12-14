@@ -281,6 +281,11 @@
   .pet-sex.macho { background:#E4EEFF; color:#1B5CB0; }
 
   /* HISTORY TABLE */
+  .pg-no-admin .solo-admin { display:none !important; }
+  #modal-detalle-hospedaje.mdh-terminado .solo-activo { display:none !important; }
+  .pg-link { cursor:pointer; border-bottom:1px dotted transparent; }
+  .pg-link:hover { border-bottom-color:currentColor; }
+  .pet-card.pg-resaltada { box-shadow:0 0 0 2px var(--orange); transition:box-shadow 0.3s; }
   .history-item { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--gray-100); }
   .history-item:last-child { border-bottom:none; }
   .history-icon { width:36px; height:36px; border-radius:10px; background:var(--blue); display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; }
@@ -2291,7 +2296,7 @@
       </button>
       <div style="display:flex;gap:10px">
         <button class="btn btn-ghost" style="flex:1" onclick="closeModal('modal-salida')">Cancelar</button>
-        <button class="btn btn-red" style="flex:1" onclick="eliminarEntrada()">🗑️ Eliminar</button>
+        <button class="btn btn-red solo-admin" style="flex:1" onclick="eliminarEntrada()">🗑️ Eliminar</button>
         <button class="btn btn-green" style="flex:2" onclick="confirmarSalida()">📤 Confirmar salida</button>
       </div>
     </div>
@@ -2367,7 +2372,7 @@
       <div style="background:#f8faff;border:1.5px solid #93c5fd;border-radius:10px;padding:16px;margin-bottom:0">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
           <div style="font-weight:700;font-size:14px;color:var(--blue)">💰 Cobros y adelantos</div>
-          <button onclick="mdh_abrirFormAdelanto()" style="background:var(--blue);color:white;border:none;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer">➕ Registrar pago</button>
+          <button class="solo-activo" onclick="mdh_abrirFormAdelanto()" style="background:var(--blue);color:white;border:none;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer">➕ Registrar pago</button>
         </div>
 
         <!-- Lista de adelantos -->
@@ -2409,17 +2414,17 @@
       </div>
     </div>
     <div class="modal-footer" style="flex-direction:column;gap:8px">
-      <button id="mdh-btn-wa" class="wa-btn" style="width:100%;justify-content:center;padding:10px;font-size:13px">
+      <button id="mdh-btn-wa" class="wa-btn solo-activo" style="width:100%;justify-content:center;padding:10px;font-size:13px">
         💬 Enviar confirmación por WhatsApp
       </button>
       <div style="display:flex;gap:8px">
         <button class="btn btn-ghost" style="flex:1" onclick="closeModal('modal-detalle-hospedaje')">Cancelar</button>
-        <button class="btn btn-ghost" style="flex:1" onclick="Printer.imprimirDesdeDetalle()">🖨️ Ticket</button>
-        <button class="btn btn-ghost" style="flex:1;background:#f0f7ff;color:#1a4a7a;border:1.5px solid #93c5fd" onclick="abrirCambioHabitacion()">🚪 Hab.</button>
+        <button class="btn btn-ghost solo-activo" style="flex:1" onclick="Printer.imprimirDesdeDetalle()">🖨️ Ticket</button>
+        <button class="btn btn-ghost solo-activo" style="flex:1;background:#f0f7ff;color:#1a4a7a;border:1.5px solid #93c5fd" onclick="abrirCambioHabitacion()">🚪 Hab.</button>
         <button class="btn btn-ghost" style="flex:1;background:#f0fdf4;color:#1a7a4a;border:1.5px solid #86efac" onclick="generarComprobantePDF(detalleHospedajeId)">📄 PDF</button>
-        <button class="btn btn-red" style="flex:1" onclick="eliminarDesdeDetalle()">🗑️ Eliminar</button>
-        <button class="btn btn-green" style="flex:1" onclick="hacerSalidaDesdeDetalle()">📤 Salida</button>
-        <button class="btn btn-primary" style="flex:2" onclick="guardarCambiosHospedaje()">💾 Guardar</button>
+        <button class="btn btn-red solo-admin solo-activo" style="flex:1" onclick="eliminarDesdeDetalle()">🗑️ Eliminar</button>
+        <button class="btn btn-green solo-activo" style="flex:1" onclick="hacerSalidaDesdeDetalle()">📤 Salida</button>
+        <button class="btn btn-primary solo-admin" id="mdh-btn-guardar" style="flex:2" onclick="guardarCambiosHospedaje()">💾 Guardar</button>
       </div>
     </div>
   </div>
@@ -3114,6 +3119,30 @@ document.addEventListener('DOMContentLoaded', async () => {
   aplicarConfigNegocio();
 });
 
+// Fila cruda de `entradas` → objeto en memoria (hospedajes activos y, para
+// corrección administrativa, un hospedaje terminado cargado aparte).
+function mapearEntradaDB(e) {
+  return {
+    id: e.id,
+    clienteId: e.cliente_id,
+    mascotas: e.mascotas || [],
+    habitacion: e.habitacion || '',
+    entrada: (e.fecha_entrada||'').replace('T',' ').slice(0,16),
+    salidaPrevista: (e.fecha_salida_prevista||'').replace('T',' ').slice(0,16),
+    importe: parseFloat(e.importe)||0,
+    servicio: e.servicio||'',
+    notas: e.notas||'',
+    status: e.status||'activo',
+    responsiva: e.responsiva_firmada||false,
+    descuento: e.descuento ? (typeof e.descuento === 'string' ? JSON.parse(e.descuento) : e.descuento) : null,
+    conceptos_json: e.conceptos_json || null,
+    subtotal: parseFloat(e.subtotal) || 0,
+    desc_tipo: e.desc_tipo || 'pct',
+    desc_valor: parseFloat(e.desc_valor) || 0,
+    desc_monto: parseFloat(e.desc_monto) || 0
+  };
+}
+
 async function cargarTodo() {
   setLoading(true);
   try {
@@ -3168,25 +3197,7 @@ async function cargarTodo() {
     }));
 
     // Cargar entradas activas
-    const entradasDB = await sb('GET', 'entradas', null, '?status=eq.activo&select=*&order=fecha_entrada');    entradas = entradasDB.map(e => ({
-      id: e.id,
-      clienteId: e.cliente_id,
-      mascotas: e.mascotas || [],
-      habitacion: e.habitacion || '',
-      entrada: (e.fecha_entrada||'').replace('T',' ').slice(0,16),
-      salidaPrevista: (e.fecha_salida_prevista||'').replace('T',' ').slice(0,16),
-      importe: parseFloat(e.importe)||0,
-      servicio: e.servicio||'',
-      notas: e.notas||'',
-      status: e.status||'activo',
-      responsiva: e.responsiva_firmada||false,
-      descuento: e.descuento ? (typeof e.descuento === 'string' ? JSON.parse(e.descuento) : e.descuento) : null,
-      conceptos_json: e.conceptos_json || null,
-      subtotal: parseFloat(e.subtotal) || 0,
-      desc_tipo: e.desc_tipo || 'pct',
-      desc_valor: parseFloat(e.desc_valor) || 0,
-      desc_monto: parseFloat(e.desc_monto) || 0
-    }));
+    const entradasDB = await sb('GET', 'entradas', null, '?status=eq.activo&select=*&order=fecha_entrada');    entradas = entradasDB.map(mapearEntradaDB);
 
     // Cargar reservaciones pendientes
     try {
@@ -3436,7 +3447,8 @@ async function cargarReservaciones() {
       const macs = Array.isArray(r.mascotas)
         ? r.mascotas.map(m => {
             const raza = c?.mascotas?.find(mo => mo.nombre === m)?.raza || '';
-            return raza ? `${m} (${raza})` : m;
+            const nom = linkMascota(mascotaIdDeEstancia(r.cliente_id, m), m);
+            return raza ? `${nom} (${raza})` : nom;
           }).join(', ')
         : (r.mascotas||'—');
       const noches = Math.max(0, Math.ceil((new Date(fs)-new Date(fe))/(1000*60*60*24)));
@@ -3445,17 +3457,17 @@ async function cargarReservaciones() {
         <div style="display:flex;align-items:flex-start;gap:14px;padding:16px;border-bottom:1px solid var(--gray-100)">
           <div class="avatar" style="width:42px;height:42px;font-size:14px;flex-shrink:0">${init}</div>
           <div style="flex:1">
-            <div style="font-weight:700;font-size:14px;color:var(--blue)">${nombre}</div>
+            <div style="font-weight:700;font-size:14px;color:var(--blue)">${linkCliente(r.cliente_id, nombre)}</div>
             <div style="font-size:12px;color:var(--gray-400)">📱 ${wa} · 🐕 ${macs}</div>
             <div style="font-size:12px;color:var(--gray-600);margin-top:4px">📅 ${fe} → ${fs} · ${noches} noche${noches!==1?'s':''}</div>
             ${r.notas?`<div style="font-size:11px;color:var(--gray-400);margin-top:2px">📝 ${r.notas}</div>`:''}
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">
             <button class="btn btn-sm btn-primary" onclick="convertirEnEntrada(${r.id})">✅ El cliente llegó — Confirmar entrada</button>
-            <button class="btn btn-sm btn-ghost" style="color:var(--blue);border-color:var(--blue)" onclick="editarReservacion(${r.id})">✏️ Editar</button>
+            <button class="btn btn-sm btn-ghost solo-admin" style="color:var(--blue);border-color:var(--blue)" onclick="editarReservacion(${r.id})">✏️ Editar</button>
             <button class="btn btn-sm btn-ghost" style="color:#1a7a4a;border-color:#86efac" onclick="generarComprobantePDF(${r.id})">📄 PDF</button>
             <button class="btn btn-sm btn-ghost" onclick="abrirWhatsApp('${wa}')">💬 WhatsApp</button>
-            <button class="btn btn-sm btn-ghost" style="color:var(--red)" onclick="eliminarReservacion(${r.id},'${nombre}')">🗑️ Eliminar</button>
+            <button class="btn btn-sm btn-ghost solo-admin" style="color:var(--red)" onclick="eliminarReservacion(${r.id},'${nombre}')">🗑️ Eliminar</button>
           </div>
         </div>`;
     }).join('');
@@ -3465,6 +3477,7 @@ async function cargarReservaciones() {
 }
 
 async function editarReservacion(id) {
+  if (!requiereAdmin('Modificar una reservación')) return;
   // Cargar datos frescos desde Supabase
   let r = null;
   try {
@@ -3593,6 +3606,7 @@ async function editarReservacion(id) {
 let nr_clienteSeleccionado = null;
 
 function nr_buscarCliente(val) {
+  val = normalizarBusqueda(val);
   const box = document.getElementById('nr-sugerencias-cliente');
   if (!val || val.length < 2) { box.style.display = 'none'; return; }
   const f = val.toLowerCase();
@@ -3954,6 +3968,7 @@ async function nr_cargarResponsivaCliente(c) {
 
 let _guardandoReservacion = false;
 async function guardarReservacion() {
+  if (nr_reservacionEditandoId && !requiereAdmin('Modificar una reservación')) return;
   if (_guardandoReservacion) return;
   _guardandoReservacion = true;
   if (!nr_clienteSeleccionado) { notify('⚠️ Selecciona un cliente', 'error'); _guardandoReservacion = false; return; }
@@ -4109,6 +4124,7 @@ async function convertirEnEntrada(reservaId) {
 }
 
 async function eliminarReservacion(id, nombre) {
+  if (!requiereAdmin('Cancelar una reservación')) return;
   // Adelantos activos (status='adelanto') vinculados a esta reservación —
   // mismo vínculo que usa toda la pantalla de Adelantos: cobros.entradaId.
   const adelantos = cobros.filter(c => c.entradaId === id && c.status === 'adelanto');
@@ -4156,6 +4172,7 @@ async function eliminarReservacion(id, nombre) {
 // PATCH lógico que ya usa mdh_eliminarAdelanto().
 let _resolviendoCancelacionReserva = false;
 async function _resolverCancelacionConAdelanto(reservaId, nombre, adelantos, modo) {
+  if (!requiereAdmin('Cancelar una reservación')) return;
   if (_resolviendoCancelacionReserva) return;
   _resolviendoCancelacionReserva = true;
   try {
@@ -4437,19 +4454,44 @@ function verHistorialMascota(clienteId, mascotaNombre) {
 // ===================== TICKET DE ENTRADA (IMPRESORA TÉRMICA) =====================
 // ===================== DETALLE HOSPEDAJE =====================
 let detalleHospedajeId = null;
+// Hospedaje TERMINADO abierto en el mismo modal (consulta / corrección administrativa).
+// null = el modal muestra un hospedaje activo de `entradas`.
+let _mdhTerminada = null;
 
-function verDetalleHospedaje(id) {
-  const e = entradas.find(en=>en.id===id);
+function mdh_entradaActual() {
+  return _mdhTerminada || entradas.find(en => en.id === detalleHospedajeId);
+}
+
+// Abre un hospedaje terminado: todos pueden consultarlo; solo Administrador
+// puede guardar una corrección (guardarCambiosHospedaje → requiereAdmin).
+async function verHospedajeTerminado(id) {
+  let fila = null;
+  try {
+    const res = await sb('GET', 'entradas', null, `?id=eq.${id}&select=*`);
+    fila = res?.[0] || null;
+  } catch(e) { notify('No se pudo cargar el hospedaje', 'error'); return; }
+  if (!fila || fila.status !== 'completado') { notify('Hospedaje terminado no encontrado', 'error'); return; }
+  verDetalleHospedaje(id, mapearEntradaDB(fila));
+}
+
+function verDetalleHospedaje(id, terminada = null) {
+  _mdhTerminada = terminada;
+  const e = mdh_entradaActual() || entradas.find(en=>en.id===id);
   const c = e ? clientes.find(cl=>cl.id===e.clienteId) : null;
-  if (!e || !c) return;
+  if (!e || !c) { _mdhTerminada = null; return; }
   detalleHospedajeId = id;
 
-  const diasHospedado = Math.max(0, Math.ceil((new Date() - new Date(e.entrada)) / (1000*60*60*24)));
-  const atrasado = new Date(e.salidaPrevista) < new Date();
+  const diasHospedado = terminada
+    ? Math.max(0, Math.ceil((new Date(e.salidaPrevista) - new Date(e.entrada)) / (1000*60*60*24)))
+    : Math.max(0, Math.ceil((new Date() - new Date(e.entrada)) / (1000*60*60*24)));
+  const atrasado = !terminada && new Date(e.salidaPrevista) < new Date();
   const adelantos = cobros.filter(co=>co.entradaId===id).reduce((s,co)=>s+co.monto,0);
 
   // Título
-  document.getElementById('mdh-titulo').innerHTML = `🏠 ${c.nombre} — Hab. ${e.habitacion} ${atrasado?'<span class="badge badge-red" style="margin-left:8px">⚠️ Atrasado</span>':''}`;
+  const badgeTerminado = terminada
+    ? `<span class="badge badge-blue" style="margin-left:8px">✅ Terminado${esAdministrador() ? ' — corrección administrativa' : ' — solo consulta'}</span>`
+    : '';
+  document.getElementById('mdh-titulo').innerHTML = `🏠 ${c.nombre} — Hab. ${e.habitacion} ${atrasado?'<span class="badge badge-red" style="margin-left:8px">⚠️ Atrasado</span>':''}${badgeTerminado}`;
 
   // Info cliente
   document.getElementById('mdh-cliente').innerHTML = `
@@ -4550,10 +4592,14 @@ function verDetalleHospedaje(id) {
         </div>
       </div>`;
     }).join('') || '<span style="color:var(--gray-400);font-size:13px">—</span>';
-    // Restaurar servicios guardados (sin disparar confirmación)
+    // Restaurar servicios guardados (sin disparar confirmación). En un hospedaje
+    // terminado manda el servicio con que se registró la estancia (conceptos_json).
+    let conceptosEstancia = [];
+    if (terminada && e.conceptos_json) { try { conceptosEstancia = JSON.parse(e.conceptos_json) || []; } catch(err) {} }
     (e.mascotas||[]).forEach((m, idx) => {
       const mascObj = getMascotaObj(m);
-      const svcId = mascObj?.servicio_id ? String(mascObj.servicio_id) : '';
+      const svcEstancia = conceptosEstancia.find(cn => cn.mascota === m)?.svc_id;
+      const svcId = svcEstancia ? String(svcEstancia) : (mascObj?.servicio_id ? String(mascObj.servicio_id) : '');
       if (svcId) {
         const sels = mdsMasc.querySelectorAll('select');
         if (sels[idx]) { _cargandoServicioAuto = true; sels[idx].value = String(svcId); _cargandoServicioAuto = false; }
@@ -4567,8 +4613,20 @@ function verDetalleHospedaje(id) {
   // Botón WA
   document.getElementById('mdh-btn-wa').onclick = () => enviarConfirmacionEntradaWA(id);
 
+  mdh_aplicarModo();
   document.getElementById('modal-detalle-hospedaje').classList.add('open');
   mdh_renderAdelantos();
+}
+
+// Activo vs terminado, y solo lectura para quien no es Administrador.
+function mdh_aplicarModo() {
+  const modal = document.getElementById('modal-detalle-hospedaje');
+  modal.classList.toggle('mdh-terminado', !!_mdhTerminada);
+  const soloLectura = !esAdministrador();
+  modal.querySelectorAll('#mdh-fecha-entrada,#mdh-hora-entrada,#mdh-fecha-salida,#mdh-hora-salida,#mdh-habitacion,#mdh-notas,#mdh-mascotas select,#mdh-mascotas input,#mdh-mascotas button')
+    .forEach(el => { el.disabled = soloLectura; });
+  const btn = document.getElementById('mdh-btn-guardar');
+  if (btn) btn.textContent = _mdhTerminada ? '💾 Guardar corrección' : '💾 Guardar';
 }
 
 function mdh_toggleDescTipo(btn) {
@@ -4618,7 +4676,7 @@ function mdh_getImporteConDescuento() {
   // guardado por guardarEntrada() en desc_tipo/desc_valor. Sin esto, abrir y
   // guardar el modal sin cambios recalculaba desde cero e ignoraba ese
   // descuento, subiendo el importe al valor sin descontar.
-  const e = entradas.find(en => en.id === detalleHospedajeId);
+  const e = mdh_entradaActual();
   const descGlobalTipo = e?.desc_tipo || 'pct';
   const descGlobalVal  = parseFloat(e?.desc_valor) || 0;
   const descGlobalMonto = descGlobalVal > 0
@@ -4702,12 +4760,14 @@ function mdh_renderAdelantos() {
           <div style="font-size:10px;color:var(--gray-400)">${co.fecha} · ${co.metodo}</div>
         </div>
         <div style="font-family:'Nunito',sans-serif;font-weight:800;font-size:14px;color:var(--green)">$${parseFloat(co.monto||0).toLocaleString('es-MX')} PM$</div>
-        <button onclick="mdh_eliminarAdelanto(${co.id})" title="Eliminar" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer;flex-shrink:0">🗑️</button>
+        <button class="solo-admin solo-activo" onclick="mdh_eliminarAdelanto(${co.id})" title="Eliminar" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer;flex-shrink:0">🗑️</button>
       </div>`).join('');
   }
 
+  // Terminado: quien solo consulta ve el importe registrado; el administrador ve el recálculo
+  if (_mdhTerminada) { resumenEl.innerHTML = mdh_resumenCorreccionHTML(esAdministrador() ? importe : _mdhTerminada.importe); return; }
   const colorPend = pendiente === 0 ? '#16a34a' : '#dc2626';
-  const e = entradas.find(en => en.id === detalleHospedajeId);
+  const e = mdh_entradaActual();
   const descResuelto = e ? resolverDescuento(e) : null;
   const descLine = descResuelto ? `
     <div style="display:flex;justify-content:space-between;font-size:12px;color:#dc2626;margin-bottom:4px">
@@ -4739,7 +4799,35 @@ function mdh_renderAdelantos() {
   }
 }
 
+// Cifras de una corrección: lo cobrado se toma tal como fue registrado (pagado +
+// adelanto, igual que calcFacKPIs); las deudas ya registradas (status
+// 'pendiente') se muestran aparte y no se tocan. Saldo < 0 = sobrepago.
+function mdh_cifrasCorreccion(importeNuevo) {
+  const r = n => Math.round(n * 100) / 100;
+  const delEntrada = (cobros || []).filter(co => co.entradaId === detalleHospedajeId);
+  const cobrado = delEntrada.filter(co => co.status === 'pagado' || co.status === 'adelanto').reduce((s, co) => s + co.monto, 0);
+  const deuda = delEntrada.filter(co => co.status === 'pendiente').reduce((s, co) => s + co.monto, 0);
+  return { importeAnterior: r(_mdhTerminada.importe), importeNuevo: r(importeNuevo), cobrado: r(cobrado), deuda: r(deuda), saldo: r(importeNuevo - cobrado) };
+}
+
+function mdh_textoSaldo(saldo) {
+  const f = '$' + Math.abs(saldo).toLocaleString('es-MX') + ' PM$';
+  return saldo > 0 ? `⚠️ Saldo pendiente: ${f}` : saldo < 0 ? `⚠️ Sobrepago: ${f}` : '✅ Saldado';
+}
+
+function mdh_resumenCorreccionHTML(importe) {
+  const k = mdh_cifrasCorreccion(importe);
+  const f = n => '$' + n.toLocaleString('es-MX') + ' PM$';
+  const fila = (txt, val, estilo = '') => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;${estilo}"><span>${txt}</span><span style="font-weight:700">${val}</span></div>`;
+  return fila('Importe registrado', f(k.importeAnterior), 'color:var(--gray-600)')
+    + (k.importeNuevo !== k.importeAnterior ? fila('Importe corregido', f(k.importeNuevo), 'color:var(--blue)') : '')
+    + fila('✅ Cobrado (pagado + adelantos)', f(k.cobrado), 'color:var(--green)')
+    + (k.deuda > 0 ? fila('Deuda ya registrada (no se modifica)', f(k.deuda), 'color:var(--gray-600)') : '')
+    + `<div style="font-size:14px;font-weight:800;margin-top:6px;padding-top:6px;border-top:1px solid #93c5fd;color:${k.saldo === 0 ? '#16a34a' : '#dc2626'}">${mdh_textoSaldo(k.saldo)}</div>`;
+}
+
 async function mdh_eliminarAdelanto(cobId) {
+  if (!requiereAdmin('Anular un adelanto')) return;
   if (!confirm('¿Anular este pago/adelanto?')) return;
   setLoading(true);
   try {
@@ -4761,6 +4849,7 @@ async function mdh_cambiarServicioMascota(nombreMascota, sel) {
   if (!svcId) return;
   mdh_calcResumen();
   // Buscar mascota restringida al cliente dueño de esta entrada
+  if (_mdhTerminada) return; // corrección de un hospedaje terminado: no cambia el predeterminado de la mascota
   const _entradaActual = entradas.find(en => en.id === detalleHospedajeId);
   const _clienteActual = _entradaActual ? clientes.find(cl => cl.id === _entradaActual.clienteId) : null;
   const mascObj = (_clienteActual?.mascotas||[]).find(mo => (mo.nombre||mo) === nombreMascota && mo.id) || null;
@@ -5123,6 +5212,7 @@ function mdh_calcNoches() {
 }
 
 async function guardarCambiosHospedaje() {
+  if (!requiereAdmin('Corregir un hospedaje ya registrado')) return;
   if (!detalleHospedajeId) return;
   const fe = document.getElementById('mdh-fecha-entrada').value;
   const he = document.getElementById('mdh-hora-entrada').value;
@@ -5137,7 +5227,7 @@ async function guardarCambiosHospedaje() {
 
   // Corrección B: bloquear guardado con importe $0, identificando mascota sin servicio
   if (importe <= 0) {
-    const eVal = entradas.find(en => en.id === detalleHospedajeId);
+    const eVal = mdh_entradaActual();
     const selsCheck = document.querySelectorAll('#mdh-mascotas select');
     const sinServicio = (eVal?.mascotas || []).filter((_, idx) => {
       const sel = selsCheck[idx];
@@ -5151,7 +5241,7 @@ async function guardarCambiosHospedaje() {
   }
 
   // Serializar conceptos del modal para reconstrucción futura
-  const e = entradas.find(en => en.id === detalleHospedajeId);
+  const e = mdh_entradaActual();
   const selsModal = document.querySelectorAll('#mdh-mascotas select');
   const descsModal = document.querySelectorAll('#mdh-mascotas .mdh-desc-ind');
   const serviciosModal = getServicios();
@@ -5179,6 +5269,36 @@ async function guardarCambiosHospedaje() {
     ? { subtotal: subtotalMascotas, desc_monto: Math.round((subtotalMascotas - importe) * 100) / 100 }
     : {};
 
+  // Hospedaje terminado: mostrar el efecto en el saldo y pedir confirmación.
+  // Solo se guardan datos de la estancia — los cobros quedan tal como se registraron.
+  const terminada = _mdhTerminada;
+  let notasFinal = notas, kCorreccion = null;
+  if (terminada) {
+    const k = kCorreccion = mdh_cifrasCorreccion(importe);
+    const f = n => '$' + n.toLocaleString('es-MX') + ' PM$';
+    const decision = await mostrarAlertaImportante({
+      tipo: 'advertencia',
+      titulo: 'CONFIRMAR CORRECCIÓN DE HOSPEDAJE TERMINADO',
+      mensaje: 'Solo se corrigen los datos de la estancia. Los cobros registrados NO se modifican.',
+      detalle: [
+        `Importe anterior: <b>${f(k.importeAnterior)}</b>`,
+        `Nuevo importe: <b>${f(k.importeNuevo)}</b>`,
+        `Cobrado: <b>${f(k.cobrado)}</b>`,
+        ...(k.deuda > 0 ? [`Deuda ya registrada: ${f(k.deuda)} (no se modifica)`] : []),
+        `<b>${mdh_textoSaldo(k.saldo)}</b>`,
+        'No se crea ningún cobro, no se registra caja y no se abre el cajón.'
+      ],
+      acciones: [
+        { texto: 'Guardar corrección', tipo: 'primary', valor: 'guardar' },
+        { texto: 'Cancelar', tipo: 'ghost', valor: 'cancelar', esCancelar: true }
+      ]
+    });
+    if (decision !== 'guardar') return;
+    const hoy = new Date().toISOString().split('T')[0];
+    const marca = `[Corrección administrativa de hospedaje terminado · ${hoy} · ${usuarioActual?.nombre || 'Administrador'}: ${k.importeNuevo === k.importeAnterior ? `importe sin cambio (${f(k.importeAnterior)})` : `importe ${f(k.importeAnterior)} → ${f(k.importeNuevo)}`}]`;
+    notasFinal = notas ? `${notas}\n${marca}` : marca;
+  }
+
   const btn = document.querySelector('#modal-detalle-hospedaje .btn-primary[onclick="guardarCambiosHospedaje()"]');
   setBtnLoading(btn, true);
   setLoading(true);
@@ -5188,13 +5308,19 @@ async function guardarCambiosHospedaje() {
       fecha_salida_prevista: `${fs}T${hs}:00`,
       habitacion: hab, importe,
       descuento: descuentoObj ? JSON.stringify(descuentoObj) : null,
-      notas,
+      notas: notasFinal,
       conceptos_json: JSON.stringify(conceptosModalGuardar),
       ...descuentoGlobalUpdate
     });
     await cargarTodo();
     closeModal('modal-detalle-hospedaje');
-    notify('✅ Hospedaje actualizado', 'success');
+    if (terminada) {
+      _mdhTerminada = null;
+      notify('✅ Corrección guardada · ' + mdh_textoSaldo(kCorreccion.saldo), 'success');
+      verPerfilCliente(terminada.clienteId);
+    } else {
+      notify('✅ Hospedaje actualizado', 'success');
+    }
   } catch(err) { notify('Error: '+err.message, 'error'); }
   setBtnLoading(btn, false);
   setLoading(false);
@@ -5258,6 +5384,7 @@ function hacerSalidaDesdeDetalle() {
 }
 
 async function eliminarDesdeDetalle() {
+  if (!requiereAdmin('Eliminar un hospedaje')) return;
   if (!confirm('⚠️ ¿Eliminar este hospedaje? Esta acción no se puede deshacer.')) return;
   setLoading(true);
   try {
@@ -5321,6 +5448,7 @@ async function eliminarDesdeDetalle() {
   });
 })();
 function renderMascotas(filtro='') {
+  filtro = normalizarBusqueda(filtro);
   const tbody = document.getElementById('tbody-mascotas');
   if (!tbody) return;
   // Flatten todas las mascotas de todos los clientes
@@ -5361,7 +5489,7 @@ function renderMascotas(filtro='') {
         <div style="display:flex;align-items:center;gap:8px">
           <div style="width:32px;height:32px;background:var(--orange-light,#fde8d0);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px">🐕</div>
           <div>
-            <div style="font-weight:700;font-size:13px">${m.nombre}</div>
+            <div style="font-weight:700;font-size:13px">${linkMascota(m.id, m.nombre)}</div>
             ${m.color?`<div style="font-size:11px;color:var(--gray-400)">🎨 ${m.color}</div>`:''}
           </div>
         </div>
@@ -5688,6 +5816,7 @@ async function guardarNegocio() {
 
 // ===================== ELIMINAR / FUSIONAR CLIENTE =====================
 async function eliminarCliente(id, nombre) {
+  if (!requiereAdmin('Eliminar un cliente')) return;
   // Verificar que no tenga perros hospedados actualmente
   const hospedadoActivo = entradas.find(e => e.clienteId === id);
   if (hospedadoActivo) {
@@ -5709,6 +5838,7 @@ async function eliminarCliente(id, nombre) {
 }
 
 function abrirFusionarCliente(id) {
+  if (!requiereAdmin('Fusionar clientes')) return;
   const c = clientes.find(cl => cl.id === id);
   if (!c) return;
   document.getElementById('fusionar-origen-id').value = id;
@@ -5723,6 +5853,7 @@ function abrirFusionarCliente(id) {
 }
 
 function buscarClienteFusion(val) {
+  val = normalizarBusqueda(val);
   const origenId = parseInt(document.getElementById('fusionar-origen-id').value);
   const box = document.getElementById('fusionar-resultados');
   if (!val || val.length < 2) { box.style.display = 'none'; return; }
@@ -5755,6 +5886,7 @@ function seleccionarDestinoFusion(id, nombre, wa) {
 }
 
 async function confirmarFusion() {
+  if (!requiereAdmin('Fusionar clientes')) return;
   const origenId = parseInt(document.getElementById('fusionar-origen-id').value);
   const destinoId = parseInt(document.getElementById('fusionar-destino-id').value);
   if (!origenId || !destinoId) return;
@@ -5784,6 +5916,7 @@ async function confirmarFusion() {
 
 // ===================== EDITAR CLIENTE =====================
 function abrirEditarCliente(id) {
+  if (!requiereAdmin('Editar los datos de un cliente')) return;
   const c = clientes.find(cl=>cl.id===id);
   if (!c) return;
   document.getElementById('ec-id').value = id;
@@ -5798,6 +5931,7 @@ function abrirEditarCliente(id) {
 }
 
 async function guardarEdicionCliente() {
+  if (!requiereAdmin('Editar los datos de un cliente')) return;
   const id = parseInt(document.getElementById('ec-id').value);
   const nombre = document.getElementById('ec-nombre').value.trim();
   if (!nombre) { notify('⚠️ El nombre es obligatorio', 'error'); return; }
@@ -6122,6 +6256,7 @@ function quitarFotoMascota() {
 }
 
 function abrirEditarMascota(mascotaId, clienteId) {
+  if (!requiereAdmin('Editar una mascota')) return;
   const c = clientes.find(cl=>cl.id===clienteId);
   const m = c?.mascotas?.find(p=>p.id===mascotaId);
   if (!m) return;
@@ -6158,6 +6293,7 @@ function abrirEditarMascota(mascotaId, clienteId) {
 }
 
 async function guardarEdicionMascota() {
+  if (!requiereAdmin('Editar una mascota')) return;
   const id = parseInt(document.getElementById('em-id').value);
   const clienteId = parseInt(document.getElementById('em-cliente-id').value);
   const nombre = document.getElementById('em-nombre').value.trim();
@@ -6271,6 +6407,7 @@ async function propagarRenombreMascota(clienteId, nombreAnterior, nombreNuevo) {
 
 // ===================== ELIMINAR MASCOTA =====================
 async function eliminarMascota(id, nombre, clienteId) {
+  if (!requiereAdmin('Eliminar una mascota')) return;
   if (!confirm(`¿Eliminar a ${nombre} del sistema? Esta acción no se puede deshacer.`)) return;
   setLoading(true);
   try {
@@ -6506,7 +6643,7 @@ function renderLlegadasHoy(fecha) {
     const onclickAttr = llegado ? `onclick="verDetalleHospedaje(${e.id})"` : '';
     return `<div style="display:flex;align-items:center;gap:8px;padding:5px 12px;border-bottom:1px solid var(--gray-100);${clickable}" ${onclickAttr}>
       <span style="font-size:12px;flex-shrink:0">${llegado?'✅':'⏳'}</span>
-      <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-weight:600;font-size:12px">🐕 ${masc}</span> <span style="font-size:11px;color:var(--gray-400)">— ${c?.nombre||'—'}</span></div>
+      <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-weight:600;font-size:12px">🐕 ${linksMascotasEstancia(e.clienteId, e.mascotas)}</span> <span style="font-size:11px;color:var(--gray-400)">— ${linkCliente(e.clienteId)}</span></div>
     </div>`;
   };
 
@@ -6561,8 +6698,8 @@ async function renderSalidasHoy(fecha) {
     const hora = (e.salidaPrevista||'').split(' ')[1] || '';
     return `<div style="display:flex;align-items:center;gap:6px;padding:5px 12px;border-bottom:1px solid var(--gray-100)">
       <div style="flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" onclick="verDetalleHospedaje(${e.id})">
-        <span style="font-weight:600;font-size:12px">🐕 ${(e.mascotas||[]).join(', ')}</span>
-        <span style="font-size:11px;color:var(--gray-400)">— ${c?.nombre||'—'}${opts.etiqueta?' · '+opts.etiqueta:(hora?' · '+hora:'')}</span>
+        <span style="font-weight:600;font-size:12px">🐕 ${linksMascotasEstancia(e.clienteId, e.mascotas)}</span>
+        <span style="font-size:11px;color:var(--gray-400)">— ${linkCliente(e.clienteId)}${opts.etiqueta?' · '+opts.etiqueta:(hora?' · '+hora:'')}</span>
       </div>
       ${c?.whatsapp?`<button onclick="event.stopPropagation();abrirWhatsApp('${c.whatsapp}')" class="wa-btn" style="padding:3px 7px;font-size:10.5px;flex-shrink:0">💬</button>`:''}
       <button class="btn btn-sm btn-green" style="flex-shrink:0;padding:3px 8px;font-size:11px" onclick="event.stopPropagation();hacerSalida('${(c?.nombre||'').replace(/'/g,"\\'")}',${e.id})">📤 Salida</button>
@@ -6583,8 +6720,8 @@ async function renderSalidasHoy(fecha) {
     html += completadas.map(e => {
       const c = clientes.find(cl => cl.id === e.clienteId);
       return `<div style="display:flex;align-items:center;gap:8px;padding:5px 12px;border-bottom:1px solid var(--gray-100);opacity:0.65">
-        <span style="font-weight:600;font-size:12px">🐕 ${(e.mascotas||[]).join(', ')}</span>
-        <span style="font-size:11px;color:var(--gray-400)">— ${c?.nombre||'—'}</span>
+        <span style="font-weight:600;font-size:12px">🐕 ${linksMascotasEstancia(e.clienteId, e.mascotas)}</span>
+        <span style="font-size:11px;color:var(--gray-400)">— ${linkCliente(e.clienteId)}</span>
       </div>`;
     }).join('');
   }
@@ -6641,7 +6778,8 @@ function renderAvisosImportantes() {
       if (!etiquetas.length) return;
       let nota = (m.notas||'').trim();
       if (nota.length > 90) nota = nota.slice(0,90) + '…';
-      items.push({ manual:false, grupo: (esAgresivo||enCelo) ? 0 : 1, titulo: nombreMascota.toUpperCase(), etiquetas, cliente: c.nombre, nota });
+      items.push({ manual:false, grupo: (esAgresivo||enCelo) ? 0 : 1, titulo: nombreMascota.toUpperCase(), etiquetas, cliente: c.nombre, nota,
+        clienteId: c.id, mascotaId: mascotaIdDeEstancia(c.id, nombreMascota) });
     });
   });
 
@@ -6652,7 +6790,8 @@ function renderAvisosImportantes() {
       const activa = entradas.some(e => e.clienteId === a.mascotaClienteId && (e.mascotas||[]).includes(a.mascotaNombre));
       if (!activa) { podar.push(a.id); return; }
     }
-    items.push({ manual:true, grupo:2, id:a.id, titulo: a.mascotaNombre ? a.mascotaNombre.toUpperCase() : 'AVISO', texto: a.texto });
+    items.push({ manual:true, grupo:2, id:a.id, titulo: a.mascotaNombre ? a.mascotaNombre.toUpperCase() : 'AVISO', texto: a.texto,
+      mascotaId: a.mascotaNombre ? mascotaIdDeEstancia(a.mascotaClienteId, a.mascotaNombre) : null });
   });
   if (podar.length) {
     _guardarAvisosManuales(manuales.filter(a => !podar.includes(a.id)));
@@ -6690,8 +6829,9 @@ function renderAvisosImportantes() {
     const bg = esFuerte ? '#fef2f2' : '#fffbeb';
     const icon = esFuerte ? '🔴' : '🟡';
     const cerrar = a.manual ? `<span onclick="eliminarAvisoManual(${a.id})" title="Eliminar aviso" style="cursor:pointer;color:${color};font-weight:800;padding:0 3px;flex-shrink:0">×</span>` : '';
-    const linea1 = a.manual ? `${icon} ${a.titulo}` : `${icon} ${a.titulo}${a.etiquetas.length?' — '+a.etiquetas.join(', '):''}`;
-    const linea2 = a.manual ? `Aviso manual · ${a.texto}` : a.cliente;
+    const tituloLink = linkMascota(a.mascotaId, a.titulo);
+    const linea1 = a.manual ? `${icon} ${tituloLink}` : `${icon} ${tituloLink}${a.etiquetas.length?' — '+a.etiquetas.join(', '):''}`;
+    const linea2 = a.manual ? `Aviso manual · ${a.texto}` : linkCliente(a.clienteId, a.cliente);
     const linea3 = (!a.manual && a.nota) ? `"${a.nota}"` : '';
     return `<div style="padding:5px 8px;border-left:3px solid ${color};background:${bg};margin-bottom:4px;border-radius:5px;font-size:11px">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px">
@@ -6974,12 +7114,13 @@ function usarDatosDemo() {
 function mascotaTag(nombre, clienteObj) {
   const raza = clienteObj?.mascotas?.find(m => m.nombre === nombre)?.raza || '';
   return `<span class="dog-tag" style="display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.3">`
-    + `<span>🐕 ${nombre}</span>`
+    + `<span>🐕 ${clienteObj ? linkMascota(mascotaIdDeEstancia(clienteObj.id, nombre), nombre) : nombre}</span>`
     + (raza ? `<span style="font-size:10px;color:var(--gray-400);font-weight:400">${raza}</span>` : '')
     + `</span>`;
 }
 
 function renderEntradas(filtro='', habFiltro='') {
+  filtro = normalizarBusqueda(filtro);
   const tbody = document.getElementById('tbody-entradas');
   const hoy = new Date(); hoy.setHours(0,0,0,0);
   // Poblar dropdown de habitaciones si está vacío
@@ -7014,7 +7155,7 @@ function renderEntradas(filtro='', habFiltro='') {
         <div class="client-cell">
           <div class="avatar">${initials}</div>
           <div>
-            <div class="client-link">${c.nombre}</div>
+            <div class="client-link">${linkCliente(c.id)}</div>
             <div class="client-sub">${c.whatsapp}</div>
           </div>
         </div>
@@ -7044,6 +7185,7 @@ function renderEntradas(filtro='', habFiltro='') {
 }
 
 function filterEntradas(v) {
+  v = normalizarBusqueda(v);
   if (v) _filtroFechaSalida = ''; // limpiar filtro de fecha si el usuario escribe
   renderEntradas(v, document.getElementById('filter-habitacion')?.value||'');
 }
@@ -7057,6 +7199,7 @@ function filterSalidas() {
 
 // ===================== RENDER CLIENTES =====================
 function renderClientes(filtro='') {
+  filtro = normalizarBusqueda(filtro);
   const tbody = document.getElementById('tbody-clientes');
   let lista = clientes.filter(c => !filtro ||
     c.nombre.toLowerCase().includes(filtro.toLowerCase()) ||
@@ -7071,7 +7214,7 @@ function renderClientes(filtro='') {
     rows += `<tr onclick="verPerfilCliente(${c.id})" style="cursor:pointer">
       <td><div class="client-cell"><div class="avatar ${color}">${initials}</div><div><div class="client-link">${c.nombre}</div><div class="client-sub">Activo desde ${c.activo}</div></div></div></td>
       <td><button onclick="event.stopPropagation();abrirWhatsApp('${c.whatsapp}')" class="wa-btn" style="padding:5px 10px;font-size:11px;margin:0">💬 ${c.whatsapp}</button></td>
-      <td><div class="dogs-list">${(c.mascotas||[]).map(m=>`<span class="dog-tag">🐕 ${m.nombre}</span>`).join('')}</div></td>
+      <td><div class="dogs-list">${(c.mascotas||[]).map(m=>`<span class="dog-tag">🐕 ${linkMascota(m.id, m.nombre)}</span>`).join('')}</div></td>
       <td><span class="badge badge-blue">${c.alojamientos} estancias</span></td>
       <td><span class="amount">$${(c.facturacion||0).toLocaleString('es-MX')} PM$</span></td>
       <td><div class="date-cell"><div class="date">—</div></div></td>
@@ -7085,6 +7228,7 @@ function renderClientes(filtro='') {
 }
 
 function filterClientes(v) {
+  v = normalizarBusqueda(v);
   if (!v) { renderClientes(''); return; }
   const vl = v.toLowerCase();
   // Filtrar por nombre de cliente O nombre de mascota
@@ -7100,7 +7244,7 @@ function filterClientes(v) {
     const color = colors[c.id % 3];
     const mascsBadge = (c.mascotas||[]).map(m => {
       const match = m.nombre.toLowerCase().includes(vl);
-      return `<span class="dog-tag" style="${match?'background:rgba(244,123,32,0.15);color:var(--orange-dark)':''}">🐕 ${m.nombre}</span>`;
+      return `<span class="dog-tag" style="${match?'background:rgba(244,123,32,0.15);color:var(--orange-dark)':''}">🐕 ${linkMascota(m.id, m.nombre)}</span>`;
     }).join('');
     rows += `<tr onclick="verPerfilCliente(${c.id})" style="cursor:pointer">
       <td><div class="client-cell"><div class="avatar ${color}">${initials}</div><div><div class="client-name">${c.nombre}</div><div class="client-sub">Activo desde ${c.activo}</div></div></div></td>
@@ -7133,6 +7277,48 @@ async function marcarResponsivaCliente(clienteId) {
 }
 
 // ===================== PERFIL CLIENTE =====================
+// ===================== ENLACES A PERFILES =====================
+// Un nombre solo se vuelve clicable cuando hay un ID confiable. Las estancias
+// guardan las mascotas por NOMBRE (entradas.mascotas): se resuelven a ID solo
+// dentro del cliente dueño y solo si ese nombre es único para él; si no, se
+// deja como texto — nunca se adivina la relación.
+function linkCliente(clienteId, nombre) {
+  const c = clienteId ? clientes.find(cl => cl.id === clienteId) : null;
+  const texto = nombre ?? c?.nombre ?? '—';
+  if (!c) return texto;
+  return `<span class="pg-link" onclick="event.stopPropagation();verPerfilCliente(${c.id})">${texto}</span>`;
+}
+
+function mascotaIdDeEstancia(clienteId, nombre) {
+  const c = clientes.find(cl => cl.id === clienteId);
+  const hits = (c?.mascotas || []).filter(m => m.nombre === nombre);
+  return hits.length === 1 ? hits[0].id : null;
+}
+
+function linkMascota(mascotaId, nombre) {
+  if (!mascotaId) return nombre;
+  return `<span class="pg-link" onclick="event.stopPropagation();abrirPerfilMascota(${mascotaId})">${nombre}</span>`;
+}
+
+function linksMascotasEstancia(clienteId, nombres) {
+  return (nombres || []).map(n => linkMascota(mascotaIdDeEstancia(clienteId, n), n)).join(', ');
+}
+
+// La ficha de la mascota vive dentro del perfil de su dueño: se abre ese
+// perfil y se resalta la tarjeta de ESA mascota (por id).
+async function abrirPerfilMascota(mascotaId) {
+  const duenio = clientes.find(c => (c.mascotas || []).some(m => m.id === mascotaId));
+  if (!duenio) { notify('No se encontró la mascota', 'error'); return; }
+  document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+  await verPerfilCliente(duenio.id);
+  const card = document.querySelector(`.pet-card[data-mascota-id="${mascotaId}"]`);
+  if (card) {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('pg-resaltada');
+    setTimeout(() => card.classList.remove('pg-resaltada'), 2500);
+  }
+}
+
 async function verPerfilCliente(id) {
   const c = clientes.find(cl => cl.id === id);
   if (!c) return;
@@ -7198,9 +7384,9 @@ async function verPerfilCliente(id) {
         </div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
           <button class="wa-btn" onclick="abrirWhatsApp('${c.whatsapp}')">💬 WhatsApp</button>
-          <button class="btn btn-ghost btn-sm" onclick="abrirEditarCliente(${c.id})">✏️ Editar datos</button>
-          <button class="btn btn-ghost btn-sm" style="color:var(--blue);border-color:var(--blue)" onclick="abrirFusionarCliente(${c.id})">🔀 Fusionar</button>
-          <button class="btn btn-ghost btn-sm" style="color:var(--red);border-color:var(--red)" onclick="eliminarCliente(${c.id},'${c.nombre.replace(/'/g,"\\'")}')">🗑️ Eliminar</button>
+          <button class="btn btn-ghost btn-sm solo-admin" onclick="abrirEditarCliente(${c.id})">✏️ Editar datos</button>
+          <button class="btn btn-ghost btn-sm solo-admin" style="color:var(--blue);border-color:var(--blue)" onclick="abrirFusionarCliente(${c.id})">🔀 Fusionar</button>
+          <button class="btn btn-ghost btn-sm solo-admin" style="color:var(--red);border-color:var(--red)" onclick="eliminarCliente(${c.id},'${c.nombre.replace(/'/g,"\\'")}')">🗑️ Eliminar</button>
           ${c.responsiva_firmada
             ? '<span style="background:#d6f0e4;color:#1a7a4a;border-radius:20px;padding:4px 12px;font-size:11px;font-weight:700">📋 Responsiva firmada ✅</span>'
             : '<button onclick="marcarResponsivaCliente('+c.id+')" style="background:#fff3cd;color:#92400e;border:1.5px solid #f59e0b;border-radius:20px;padding:4px 12px;font-size:11px;font-weight:700;cursor:pointer">📋 Sin responsiva — Marcar como firmada</button>'}
@@ -7222,10 +7408,10 @@ async function verPerfilCliente(id) {
       <div style="padding:16px">
         <div class="pet-cards">
           ${c.mascotas.map(p=>`
-            <div class="pet-card" style="position:relative">
+            <div class="pet-card" data-mascota-id="${p.id}" style="position:relative">
               <div style="position:absolute;top:6px;right:6px;display:flex;gap:4px">
-                <button onclick="abrirEditarMascota(${p.id},${c.id})" style="background:none;border:none;color:var(--gray-300);cursor:pointer;font-size:14px;padding:2px" title="Editar mascota" onmouseover="this.style.color='var(--blue)'" onmouseout="this.style.color='var(--gray-300)'">✏️</button>
-                <button onclick="eliminarMascota(${p.id},'${p.nombre}',${c.id})" style="background:none;border:none;color:var(--gray-300);cursor:pointer;font-size:14px;padding:2px" title="Eliminar mascota" onmouseover="this.style.color='var(--red)'" onmouseout="this.style.color='var(--gray-300)'">🗑️</button>
+                <button class="solo-admin" onclick="abrirEditarMascota(${p.id},${c.id})" style="background:none;border:none;color:var(--gray-300);cursor:pointer;font-size:14px;padding:2px" title="Editar mascota" onmouseover="this.style.color='var(--blue)'" onmouseout="this.style.color='var(--gray-300)'">✏️</button>
+                <button class="solo-admin" onclick="eliminarMascota(${p.id},'${p.nombre}',${c.id})" style="background:none;border:none;color:var(--gray-300);cursor:pointer;font-size:14px;padding:2px" title="Eliminar mascota" onmouseover="this.style.color='var(--red)'" onmouseout="this.style.color='var(--gray-300)'">🗑️</button>
               </div>
               ${p.foto ? `<div style="width:52px;height:52px;border-radius:50%;overflow:hidden;flex-shrink:0"><img src="${p.foto}" style="width:100%;height:100%;object-fit:cover"></div>` : '<div class="pet-icon">🐕</div>'}
               <div>
@@ -7343,9 +7529,10 @@ async function verPerfilCliente(id) {
             <div class="history-icon">${h.status==='activo'?'🏠':'✅'}</div>
             <div class="history-info">
               <div class="history-dates">📥 ${h.entrada.split(' ')[0]} &nbsp;→&nbsp; 📤 ${(h.salidaReal||h.salidaPrevista||'').split(' ')[0]}</div>
-              <div class="history-pets">🐕 ${h.mascotas.join(', ')} · Hab. ${h.habitacion}${h.status==='activo'?' · <span style="color:var(--green);font-weight:700;font-size:10px">ACTIVO</span>':''}${h.responsiva?' · <span style="color:var(--green);font-size:10px">📋 Resp. firmada</span>':'<span style="color:var(--gray-400);font-size:10px"> · sin responsiva</span>'}</div>
+              <div class="history-pets">🐕 ${linksMascotasEstancia(id, h.mascotas)} · Hab. ${h.habitacion}${h.status==='activo'?' · <span style="color:var(--green);font-weight:700;font-size:10px">ACTIVO</span>':''}${h.responsiva?' · <span style="color:var(--green);font-size:10px">📋 Resp. firmada</span>':'<span style="color:var(--gray-400);font-size:10px"> · sin responsiva</span>'}</div>
             </div>
             <div class="history-amount">$${h.importe.toLocaleString()} PM$</div>
+            ${h.status==='completado' ? `<button class="btn btn-sm btn-ghost" onclick="verHospedajeTerminado(${h.id})" title="Ver hospedaje terminado">🔍 Ver</button>` : ''}
           </div>
         `).join('') : '<div class="empty-state"><div class="es-icon">📭</div><div class="es-text">Sin historial de alojamientos</div></div>'}
       </div>
@@ -7358,6 +7545,7 @@ async function verPerfilCliente(id) {
 
 // ===================== NUEVA ENTRADA =====================
 function buscarClienteEntrada(val) {
+  val = normalizarBusqueda(val);
   const sug = document.getElementById('sugerencias-cliente');
   if (!val || val.length < 2) { sug.style.display='none'; return; }
   const v = val.toLowerCase();
@@ -7919,6 +8107,7 @@ function ne_toggleAdelanto() {
 }
 
 function editarEntrada(id) {
+  if (!requiereAdmin('Corregir una entrada ya registrada')) return;
   const e = entradas.find(en=>en.id===id);
   const c = e ? clientes.find(cl=>cl.id===e.clienteId) : null;
   if (!e || !c) return;
@@ -8107,6 +8296,7 @@ function editarEntrada(id) {
 }
 let _guardandoEntrada = false;
 async function guardarEntrada() {
+  if (entradaEditandoId && !requiereAdmin('Corregir una entrada ya registrada')) return;
   if (_guardandoEntrada) return;
   _guardandoEntrada = true;
   if (!clienteEntradaSeleccionado) { notify('⚠️ Por favor selecciona un cliente', 'error'); _guardandoEntrada = false; return; }
@@ -8770,6 +8960,7 @@ function enviarConfirmacionWA() {
 }
 
 async function eliminarEntrada() {
+  if (!requiereAdmin('Eliminar un hospedaje')) return;
   if (!confirm('⚠️ ¿Eliminar este hospedaje? Esta acción no se puede deshacer.')) return;
   setLoading(true);
   try {
@@ -8941,7 +9132,15 @@ document.addEventListener('click', e => {
   if (e.target.classList.contains('modal-overlay')) e.target.classList.remove('open');
 });
 
+// Normaliza SOLO el texto con el que se busca (no lo guardado): quita espacios al
+// inicio/final y colapsa espacios repetidos. Mayúsculas/acentos: cada búsqueda
+// conserva su comportamiento (toLowerCase donde ya lo hacía).
+function normalizarBusqueda(v) {
+  return String(v ?? '').trim().replace(/\s+/g, ' ');
+}
+
 function globalSearch(val) {
+  val = normalizarBusqueda(val);
   if (val.length < 2) return;
   const v = val.toLowerCase();
   const resultados = clientes.filter(c => {
@@ -8964,8 +9163,8 @@ function globalSearch(val) {
       const color = colors[c.id % 3];
       const mascsFiltradas = (c.mascotas||[]).filter(m => (m.nombre||'').toLowerCase().includes(v) || (m.raza||'').toLowerCase().includes(v));
       const mascsBadge = mascsFiltradas.length > 0
-        ? mascsFiltradas.map(m=>`<span class="dog-tag" style="background:rgba(244,123,32,0.15);color:var(--orange-dark)">🐕 ${m.nombre}${(m.raza||'').toLowerCase().includes(v)?' <em style="font-size:10px">('+m.raza+')</em>':''}</span>`).join('')
-        : (c.mascotas||[]).map(m=>`<span class="dog-tag">🐕 ${m.nombre}</span>`).join('');
+        ? mascsFiltradas.map(m=>`<span class="dog-tag" style="background:rgba(244,123,32,0.15);color:var(--orange-dark)">🐕 ${linkMascota(m.id, m.nombre)}${(m.raza||'').toLowerCase().includes(v)?' <em style="font-size:10px">('+m.raza+')</em>':''}</span>`).join('')
+        : (c.mascotas||[]).map(m=>`<span class="dog-tag">🐕 ${linkMascota(m.id, m.nombre)}</span>`).join('');
       const entradaActiva = entradas.find(e => e.clienteId === c.id);
       const habBadge = entradaActiva ? `<span class="badge badge-orange" style="font-size:10px">Hab. ${entradaActiva.habitacion}</span>` : '';
       rows += `<tr onclick="verPerfilCliente(${c.id})" style="cursor:pointer">
@@ -9595,7 +9794,8 @@ async function renderDeudasPendientes() {
       if (!ent) return '';
       const mascs = (ent.mascotas||[]).map(m => {
         const raza = c?.mascotas?.find(mo=>mo.nombre===m)?.raza||'';
-        return raza ? `${m} (${raza})` : m;
+        const nom = linkMascota(mascotaIdDeEstancia(c?.id, m), m);
+        return raza ? `${nom} (${raza})` : nom;
       }).join(', ');
       const fe = (ent.entrada||'').split(' ')[0];
       const fs = (ent.salidaPrevista||'').split(' ')[0];
@@ -10600,6 +10800,7 @@ function initCaja() {
 
 // Corte de caja
 async function hacerCorteCaja() {
+  if (!requiereAdmin('Hacer el corte de caja')) return;
   // Obtener todos los movimientos pendientes de corte
   let movs = [];
   try {
@@ -10896,7 +11097,7 @@ function renderCobrosEmpleado() {
   const el = document.getElementById('ce-lista');
   if (!el) return;
 
-  const buscar = (document.getElementById('ce-buscar')?.value || '').toLowerCase();
+  const buscar = normalizarBusqueda(document.getElementById('ce-buscar')?.value).toLowerCase();
 
   // Todos los cobros pendientes
   let pendientes = cobros.filter(c => c.status === 'pendiente')
@@ -10947,7 +11148,7 @@ function renderCobrosEmpleado() {
       '<div style="display:flex;align-items:flex-start;gap:12px">' +
         '<div class="avatar" style="background:var(--orange);flex-shrink:0">' + init + '</div>' +
         '<div style="flex:1;min-width:0">' +
-          '<div style="font-weight:700;font-size:14px;color:#92400e">' + (c?.nombre || '—') + '</div>' +
+          '<div style="font-weight:700;font-size:14px;color:#92400e">' + linkCliente(c?.id) + '</div>' +
           (tel ? '<div style="font-size:11px;color:var(--gray-500);margin-bottom:4px">📱 ' + tel + '</div>' : '') +
           '<div style="font-size:11px;color:var(--gray-600)">' + cobs.length + ' concepto' + (cobs.length > 1 ? 's' : '') + ' · Desde ' + cobs[0].fecha + '</div>' +
           '<div style="margin-top:6px">' +
@@ -11423,8 +11624,9 @@ function eliminarTarjetaMascota(idx) {
 function buscarRaza(idx, val) {
   mascotasNuevas[idx].raza = val;
   const dd = document.getElementById(`raza-dropdown-${idx}`);
-  if (!val || val.length < 1) { dd.style.display='none'; return; }
-  const found = getRazas().filter(r => r.toLowerCase().includes(val.toLowerCase())).slice(0,10);
+  const q = normalizarBusqueda(val);
+  if (!q) { dd.style.display='none'; return; }
+  const found = getRazas().filter(r => r.toLowerCase().includes(q.toLowerCase())).slice(0,10);
   if (!found.length) { dd.style.display='none'; return; }
   dd.style.display='block';
   dd.innerHTML = found.map(r=>`
@@ -11544,8 +11746,9 @@ function agregarTarjetaMascotaExtra() {
 function buscarRazaExtra(idx, val) {
   mascotasNuevas[idx].raza = val;
   const dd = document.getElementById(`extra-raza-dd-${idx}`);
-  if (!val || val.length < 1) { dd.style.display='none'; return; }
-  const found = getRazas().filter(r => r.toLowerCase().includes(val.toLowerCase())).slice(0,10);
+  const q = normalizarBusqueda(val);
+  if (!q) { dd.style.display='none'; return; }
+  const found = getRazas().filter(r => r.toLowerCase().includes(q.toLowerCase())).slice(0,10);
   if (!found.length) { dd.style.display='none'; return; }
   dd.style.display='block';
   dd.innerHTML = found.map(r=>`
@@ -11661,6 +11864,32 @@ function getClaveSistema() { return getConfig('clave_sistema', 'petground'); }
 function setClaveSistema(c) { setConfig('clave_sistema', c); }
 
 let usuarioActual = null;
+
+// ===================== PERMISOS DE INTERFAZ =====================
+// Usuario normal: operación diaria (crear reservaciones/entradas, cobrar, salidas).
+// Solo Administrador modifica, corrige, anula o elimina lo ya registrado.
+// Las funciones sensibles llaman a requiereAdmin() — no basta con ocultar botones.
+// OJO: esto es control DENTRO de PetGround; la base de datos (RLS) es otra capa.
+function esAdministrador() {
+  return usuarioActual?.rol === 'admin';
+}
+
+function requiereAdmin(accion) {
+  if (esAdministrador()) return true;
+  mostrarAlertaImportante({
+    tipo: 'advertencia',
+    titulo: 'SOLO ADMINISTRADOR',
+    mensaje: `${accion}: solo puede hacerlo un Administrador.`,
+    detalle: ['Puedes consultar la información, pero no modificarla. Pide a un administrador que haga el cambio.']
+  });
+  return false;
+}
+
+// Oculta en pantalla lo marcado como .solo-admin (la verificación real está en cada función)
+function aplicarPermisosUI() {
+  document.body.classList.toggle('pg-no-admin', !esAdministrador());
+}
+
 let nipIngresado = '';
 let usuarioNipSeleccionado = null;
 let editandoUsuarioId = null;
@@ -11810,6 +12039,7 @@ function entrarAlSistema() {
   document.getElementById('sidebar-rol').textContent = usuarioActual.rol === 'admin' ? '👑 Administrador' : '🧑 Empleado';
   // Permisos por rol
   const esAdmin = usuarioActual.rol === 'admin';
+  aplicarPermisosUI();
   // Ocultar toda la sección admin para empleados
   const navAdmin = document.getElementById('nav-section-admin');
   if (navAdmin) navAdmin.style.display = esAdmin ? 'block' : 'none';
@@ -12337,7 +12567,7 @@ async function renderCobros() {
       } catch(e) {}
     }
 
-    const buscar = (document.getElementById('sal-buscar')?.value||'').toLowerCase();
+    const buscar = normalizarBusqueda(document.getElementById('sal-buscar')?.value).toLowerCase();
     const filtradas = todosCobros.filter(c => {
       const f = fechaFinanciera(c).slice(0,10);
       if (desde.value && f < desde.value) return false;
@@ -12366,7 +12596,7 @@ async function renderCobros() {
       const ent = entradasMap[c.entradaId];
       const mascotaTxt = !tieneEntrada
         ? 'Sin vincular'
-        : (ent ? (ent.mascotas?.length ? ent.mascotas.join(', ') : 'Sin mascotas registradas') : `#${c.entradaId} no encontrada`);
+        : (ent ? (ent.mascotas?.length ? linksMascotasEstancia(c.clienteId, ent.mascotas) : 'Sin mascotas registradas') : `#${c.entradaId} no encontrada`);
       const estanciaTxt = !tieneEntrada
         ? 'Sin vincular'
         : (ent ? `Hab. ${ent.habitacion||'—'} (#${c.entradaId})` : `#${c.entradaId} no encontrada`);
@@ -12494,7 +12724,7 @@ async function renderHistorialDescuentos() {
       const cl = clientes.find(c => c.id === e.cliente_id);
       const fecha = (e.fecha_entrada||'').slice(0,10);
       const nombreCliente = cl?.nombre || (e.cliente_id ? `Cliente #${e.cliente_id}` : 'Sin vincular');
-      const mascotasTxt = (e.mascotas||[]).join(', ') || '—';
+      const mascotasTxt = linksMascotasEstancia(e.cliente_id, e.mascotas) || '—';
       return `<tr>
         <td>${fecha}</td>
         <td onclick="verPerfilCliente(${e.cliente_id})" style="cursor:pointer;color:var(--blue);font-weight:600">${nombreCliente}</td>
@@ -12606,6 +12836,7 @@ function abrirModalNuevoUsuario() {
 }
 
 function editarUsuario(id) {
+  if (!requiereAdmin('Editar usuarios')) return;
   const u = getUsuarios().find(u=>u.id===id);
   if (!u) return;
   editandoUsuarioId = id;
@@ -12643,6 +12874,7 @@ function guardarUsuario() {
 }
 
 function eliminarUsuario(id) {
+  if (!requiereAdmin('Eliminar usuarios')) return;
   if (!confirm('¿Eliminar este usuario?')) return;
   const usuarios = getUsuarios().filter(u=>u.id!==id);
   setUsuarios(usuarios);
@@ -12710,6 +12942,7 @@ function abrirModalNuevoServicio() {
 }
 
 function editarServicio(id) {
+  if (!requiereAdmin('Editar servicios')) return;
   const s = getServicios().find(s=>s.id===id);
   if (!s) return;
   editandoServicioId = id;
@@ -12740,6 +12973,7 @@ function guardarServicio() {
 }
 
 function eliminarServicio(id) {
+  if (!requiereAdmin('Eliminar servicios')) return;
   const s = getServicios().find(s=>s.id===id);
   if (!confirm(`¿Eliminar "${s?.nombre}"?`)) return;
   setServicios(getServicios().filter(s=>s.id!==id));

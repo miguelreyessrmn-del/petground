@@ -4486,7 +4486,7 @@ async function verHospedajeTerminado(id) {
 
 function verDetalleHospedaje(id, terminada = null) {
   _mdhTerminada = terminada;
-  const e = mdh_entradaActual() || entradas.find(en=>en.id===id);
+  const e = terminada || entradas.find(en=>en.id===id); // nunca por detalleHospedajeId: aún es el del modal anterior
   const c = e ? clientes.find(cl=>cl.id===e.clienteId) : null;
   if (!e || !c) { _mdhTerminada = null; return; }
   detalleHospedajeId = id;
@@ -4602,10 +4602,10 @@ function verDetalleHospedaje(id, terminada = null) {
         </div>
       </div>`;
     }).join('') || '<span style="color:var(--gray-400);font-size:13px">—</span>';
-    // Restaurar servicios guardados (sin disparar confirmación). En un hospedaje
-    // terminado manda el servicio con que se registró la estancia (conceptos_json).
+    // Restaurar servicios guardados (sin disparar confirmación). Manda el servicio
+    // con que se registró la estancia (conceptos_json), no el predeterminado de la mascota.
     let conceptosEstancia = [];
-    if (terminada && e.conceptos_json) { try { conceptosEstancia = JSON.parse(e.conceptos_json) || []; } catch(err) {} }
+    if (e.conceptos_json) { try { conceptosEstancia = JSON.parse(e.conceptos_json) || []; } catch(err) {} }
     (e.mascotas||[]).forEach((m, idx) => {
       const mascObj = getMascotaObj(m);
       const svcEstancia = conceptosEstancia.find(cn => cn.mascota === m)?.svc_id;

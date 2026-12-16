@@ -283,6 +283,7 @@
   /* HISTORY TABLE */
   .pg-no-admin .solo-admin { display:none !important; }
   #modal-detalle-hospedaje.mdh-terminado .solo-activo { display:none !important; }
+  .pg-no-admin #modal-detalle-hospedaje.mdh-terminado #mdh-btn-guardar { display:none !important; }
   .pg-link { cursor:pointer; border-bottom:1px dotted transparent; }
   .pg-link:hover { border-bottom-color:currentColor; }
   .pet-card.pg-resaltada { box-shadow:0 0 0 2px var(--orange); transition:box-shadow 0.3s; }
@@ -2431,7 +2432,7 @@
         <button class="btn btn-ghost" style="flex:1;background:#f0fdf4;color:#1a7a4a;border:1.5px solid #86efac" onclick="generarComprobantePDF(detalleHospedajeId)">📄 PDF</button>
         <button class="btn btn-red solo-admin solo-activo" style="flex:1" onclick="eliminarDesdeDetalle()">🗑️ Eliminar</button>
         <button class="btn btn-green solo-activo" style="flex:1" onclick="hacerSalidaDesdeDetalle()">📤 Salida</button>
-        <button class="btn btn-primary solo-admin" id="mdh-btn-guardar" style="flex:2" onclick="guardarCambiosHospedaje()">💾 Guardar</button>
+        <button class="btn btn-primary" id="mdh-btn-guardar" style="flex:2" onclick="guardarCambiosHospedaje()">💾 Guardar</button>
       </div>
     </div>
   </div>
@@ -3474,7 +3475,7 @@ async function cargarReservaciones() {
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">
             <button class="btn btn-sm btn-primary" onclick="convertirEnEntrada(${r.id})">✅ El cliente llegó — Confirmar entrada</button>
-            <button class="btn btn-sm btn-ghost solo-admin" style="color:var(--blue);border-color:var(--blue)" onclick="editarReservacion(${r.id})">✏️ Editar</button>
+            <button class="btn btn-sm btn-ghost" style="color:var(--blue);border-color:var(--blue)" onclick="editarReservacion(${r.id})">✏️ Editar</button>
             <button class="btn btn-sm btn-ghost" style="color:#1a7a4a;border-color:#86efac" onclick="generarComprobantePDF(${r.id})">📄 PDF</button>
             <button class="btn btn-sm btn-ghost" onclick="abrirWhatsApp('${wa}')">💬 WhatsApp</button>
             <button class="btn btn-sm btn-ghost solo-admin" style="color:var(--red)" onclick="eliminarReservacion(${r.id},'${nombre}')">🗑️ Eliminar</button>
@@ -3487,7 +3488,6 @@ async function cargarReservaciones() {
 }
 
 async function editarReservacion(id) {
-  if (!requiereAdmin('Modificar una reservación')) return;
   // Cargar datos frescos desde Supabase
   let r = null;
   try {
@@ -3978,9 +3978,9 @@ async function nr_cargarResponsivaCliente(c) {
 
 let _guardandoReservacion = false;
 async function guardarReservacion() {
-  if (nr_reservacionEditandoId && !requiereAdmin('Modificar una reservación')) return;
   if (_guardandoReservacion) return;
   _guardandoReservacion = true;
+  if (nr_reservacionEditandoId && !(await permiteEditarVigente(nr_reservacionEditandoId, 'reservacion'))) { _guardandoReservacion = false; return; }
   if (!nr_clienteSeleccionado) { notify('⚠️ Selecciona un cliente', 'error'); _guardandoReservacion = false; return; }
   const mascotas = [...document.querySelectorAll('#nr-mascotas-checklist input[type=checkbox]:checked')].map(i=>i.value);
   if (!mascotas.length) { notify('⚠️ Selecciona al menos una mascota', 'error'); _guardandoReservacion = false; return; }
@@ -4628,11 +4628,11 @@ function verDetalleHospedaje(id, terminada = null) {
   mdh_renderAdelantos();
 }
 
-// Activo vs terminado, y solo lectura para quien no es Administrador.
+// Activo: lo edita cualquiera. Terminado: solo lectura para quien no es Administrador.
 function mdh_aplicarModo() {
   const modal = document.getElementById('modal-detalle-hospedaje');
   modal.classList.toggle('mdh-terminado', !!_mdhTerminada);
-  const soloLectura = !esAdministrador();
+  const soloLectura = !!_mdhTerminada && !esAdministrador();
   modal.querySelectorAll('#mdh-fecha-entrada,#mdh-hora-entrada,#mdh-fecha-salida,#mdh-hora-salida,#mdh-habitacion,#mdh-notas,#mdh-mascotas select,#mdh-mascotas input,#mdh-mascotas button')
     .forEach(el => { el.disabled = soloLectura; });
   const btn = document.getElementById('mdh-btn-guardar');
@@ -5264,8 +5264,9 @@ function mdh_calcNoches() {
 }
 
 async function guardarCambiosHospedaje() {
-  if (!requiereAdmin('Corregir un hospedaje ya registrado')) return;
+  if (_mdhTerminada && !requiereAdmin('Corregir un hospedaje terminado')) return;
   if (!detalleHospedajeId) return;
+  if (!_mdhTerminada && !(await permiteEditarVigente(detalleHospedajeId, 'activo'))) return;
   const fe = document.getElementById('mdh-fecha-entrada').value;
   const he = document.getElementById('mdh-hora-entrada').value;
   const fs = document.getElementById('mdh-fecha-salida').value;
@@ -5432,6 +5433,7 @@ async function confirmarCambioHabitacion() {
   if (!nueva) { notify('⚠️ Selecciona una habitación', 'error'); return; }
   const e = entradas.find(en => en.id === detalleHospedajeId);
   if (!e) return;
+  if (!(await permiteEditarVigente(detalleHospedajeId, 'activo'))) return;
   const anterior = e.habitacion;
   setLoading(true);
   try {
@@ -8177,7 +8179,6 @@ function ne_toggleAdelanto() {
 }
 
 function editarEntrada(id) {
-  if (!requiereAdmin('Corregir una entrada ya registrada')) return;
   const e = entradas.find(en=>en.id===id);
   const c = e ? clientes.find(cl=>cl.id===e.clienteId) : null;
   if (!e || !c) return;
@@ -8366,9 +8367,9 @@ function editarEntrada(id) {
 }
 let _guardandoEntrada = false;
 async function guardarEntrada() {
-  if (entradaEditandoId && !requiereAdmin('Corregir una entrada ya registrada')) return;
   if (_guardandoEntrada) return;
   _guardandoEntrada = true;
+  if (entradaEditandoId && !(await permiteEditarVigente(entradaEditandoId, 'activo'))) { _guardandoEntrada = false; return; }
   if (!clienteEntradaSeleccionado) { notify('⚠️ Por favor selecciona un cliente', 'error'); _guardandoEntrada = false; return; }
   const mascotas = [...document.querySelectorAll('#mascotas-checklist input.ne-masc-check:checked')].map(i=>i.value);
   if (!mascotas.length) { notify('⚠️ Selecciona al menos una mascota que ingresa', 'error'); _guardandoEntrada = false; return; }
@@ -11979,9 +11980,9 @@ function setClaveSistema(c) { setConfig('clave_sistema', c); }
 let usuarioActual = null;
 
 // ===================== PERMISOS DE INTERFAZ =====================
-// Usuario normal: operación diaria (crear reservaciones/entradas, cobrar, salidas).
-// Solo Administrador modifica, corrige, anula o elimina lo ya registrado.
-// Las funciones sensibles llaman a requiereAdmin() — no basta con ocultar botones.
+// Usuario normal: operación diaria (crear Y EDITAR reservaciones/hospedajes activos,
+// cobrar, salidas). Solo Administrador: corregir lo terminado, anular, eliminar,
+// clientes/mascotas, usuarios y servicios. Las funciones sensibles llaman a requiereAdmin() — no basta con ocultar botones.
 // OJO: esto es control DENTRO de PetGround; la base de datos (RLS) es otra capa.
 function esAdministrador() {
   return usuarioActual?.rol === 'admin';
@@ -11995,6 +11996,20 @@ function requiereAdmin(accion) {
     mensaje: `${accion}: solo puede hacerlo un Administrador.`,
     detalle: ['Puedes consultar la información, pero no modificarla. Pide a un administrador que haga el cambio.']
   });
+  return false;
+}
+
+// Editar una estancia o reservación vigente está permitido a todos. Para un usuario
+// normal se confirma en la base que SIGA vigente: con la pantalla desactualizada no
+// debe poder modificar (ni reabrir) una estancia que ya se terminó.
+async function permiteEditarVigente(entradaId, statusVigente) {
+  if (esAdministrador()) return true;
+  let status;
+  try { status = (await sb('GET', 'entradas', null, `?id=eq.${entradaId}&select=status`))?.[0]?.status; }
+  catch(e) { notify('No se pudo verificar la estancia. No se guardó nada; inténtalo de nuevo.', 'error'); return false; }
+  if (status === statusVigente) return true;
+  if (status === 'completado') return requiereAdmin('Corregir un hospedaje terminado');
+  notify('⚠️ Este registro cambió desde otra pantalla. Recarga la página y revísalo antes de editar.', 'error');
   return false;
 }
 
